@@ -3,7 +3,7 @@ from __future__ import annotations
 import itertools
 from typing import Protocol
 
-from .schema import Hit
+from .schema import Chunk, Hit
 from .text import tokenize
 
 
@@ -15,11 +15,16 @@ def _bigrams(toks: list[str]) -> set:
     return set(itertools.pairwise(toks))
 
 
+def coverage(query: str, chunk: Chunk) -> float:
+    """Share of the query's terms found in the chunk. An absolute signal, so it can drive abstention."""
+    q = set(tokenize(query))
+    return len(q & set(tokenize(chunk.index_text))) / len(q) if q else 0.0
+
+
 class LexicalReranker:
     """Cheap offline reranker: query-term coverage + phrase (bigram) match + fused retrieval score.
 
-    `features["coverage"]` (share of query terms present in the chunk) doubles as the
-    absolute relevance signal used for abstention.
+    Off by default: it lowered ranking quality on the Cranfield benchmark (see the README).
     """
 
     def __init__(self, w_cov: float = 0.55, w_bi: float = 0.15, w_ret: float = 0.30):

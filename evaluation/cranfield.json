@@ -1,0 +1,59 @@
+{
+  "documents": 1398,
+  "chunks": 3138,
+  "test_queries": 112,
+  "results": {
+    "BM25": {
+      "recall@10": 0.3728,
+      "mrr@10": 0.5447,
+      "ndcg@10": 0.3712,
+      "ms_per_query": 0.24,
+      "ndcg_vs_default_95ci": [
+        -0.0563,
+        -0.0058
+      ]
+    },
+    "Dense (LSA)": {
+      "recall@10": 0.4233,
+      "mrr@10": 0.5255,
+      "ndcg@10": 0.3943,
+      "ms_per_query": 0.46,
+      "ndcg_vs_default_95ci": [
+        -0.0272,
+        0.0101
+      ]
+    },
+    "Hybrid (default)": {
+      "recall@10": 0.4205,
+      "mrr@10": 0.5537,
+      "ndcg@10": 0.4026,
+      "ms_per_query": 0.72
+    },
+    "Hybrid + multi-query": {
+      "recall@10": 0.4152,
+      "mrr@10": 0.5524,
+      "ndcg@10": 0.3975,
+      "ms_per_query": 1.32,
+      "ndcg_vs_default_95ci": [
+        -0.0104,
+        -0.0007
+      ]
+    },
+    "Hybrid + lexical rerank": {
+      "recall@10": 0.3934,
+      "mrr@10": 0.5476,
+      "ndcg@10": 0.3807,
+      "ms_per_query": 4.81,
+      "ndcg_vs_default_95ci": [
+        -0.0425,
+        -0.0015
+      ]
+    }
+  },
+  "incremental_update": {
+    "full_build_s": 4.93,
+    "add_10_docs_s": 0.16,
+    "chunks_embedded": 21,
+    "refitted": false
+  }
+}

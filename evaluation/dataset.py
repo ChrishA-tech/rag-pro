@@ -1,6 +1,8 @@
 """Labelled QA set. gold_docs = documents that contain the answer; [] = unanswerable (should abstain)."""
 
-QA = [
+from typing import Any
+
+QA: list[dict[str, Any]] = [
     {
         "q": "Why does adding retrieved passages to the prompt reduce made-up answers?",
         "gold_docs": ["rag_overview"],

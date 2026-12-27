@@ -14,9 +14,10 @@ class Settings:
     candidates: int = 30  # per retriever, before fusion
     retrieval_mode: str = "hybrid"  # dense | bm25 | hybrid
     rrf_k: int = 60
-    rerank: bool = True
-    multi_query: bool = True
+    rerank: bool = False  # the lexical reranker lowered nDCG@10 on Cranfield
+    multi_query: bool = False  # keyword variant only, unless an LLM is configured
     mmr_lambda: float | None = None  # e.g. 0.7 to diversify; None = off
+    refit_growth: float = 0.2  # refit LSA once the chunk count has moved by this share since the last fit
     # answering
     min_coverage: float = 0.25  # abstain if best chunk covers less of the question than this
     max_context_chars: int = 6000

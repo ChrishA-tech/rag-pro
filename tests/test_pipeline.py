@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from rag_pro import RAGPipeline
+from rag_pro import RAGPipeline, Settings
 from rag_pro.api import create_app
 from rag_pro.schema import Document
 
@@ -72,3 +72,11 @@ def test_api(pipe):
 def test_api_without_index_returns_503():
     client = TestClient(create_app(None))
     assert client.post("/query", json={"question": "hi"}).status_code in (503,)
+
+
+def test_answers_do_not_depend_on_the_reranker_being_on():
+    for rerank in (True, False):
+        p = RAGPipeline(Settings(rerank=rerank))
+        p.ingest_paths([DOCS])
+        assert not p.query("What does MRR measure?").abstained
+        assert p.query("What is the capital of France?").abstained

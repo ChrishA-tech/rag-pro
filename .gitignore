@@ -28,3 +28,7 @@ node_modules/
 *.log
 .autopush/
 !.env.example
+.cache/
+.coverage
+.mypy_cache/
+.ruff_cache/

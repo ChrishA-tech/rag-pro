@@ -87,7 +87,7 @@ class HybridRetriever:
                 lists.append(self._top(self.bm25.scores(tokenize(q)), n, mask, require_positive=True))
                 weights.append(w)
         fused = rrf(lists, self.rrf_k, weights)
-        ranked = sorted(fused, key=fused.get, reverse=True)[:n]
+        ranked = sorted(fused, key=lambda i: fused[i], reverse=True)[:n]
         if not ranked:
             return []
         top = fused[ranked[0]]

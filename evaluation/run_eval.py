@@ -7,13 +7,14 @@ import re
 import time
 from pathlib import Path
 from statistics import mean
+from typing import Any
 
 from rag_pro import RAGPipeline
 
 from .dataset import QA
 from .metrics import doc_ranking, mrr, ndcg_at_k, recall_at_k
 
-CONFIGS = [
+CONFIGS: list[tuple[str, dict[str, Any]]] = [
     ("BM25 only", dict(mode="bm25", rerank=False, multi_query=False)),
     ("Dense (LSA) only", dict(mode="dense", rerank=False, multi_query=False)),
     ("Hybrid (RRF)", dict(mode="hybrid", rerank=False, multi_query=False)),
@@ -51,9 +52,8 @@ def run(out: str | None = None) -> str:
             r5.append(recall_at_k(ranked, g, 5))
             rr.append(mrr(ranked, g))
             nd.append(ndcg_at_k(ranked, g, 5))
-        lines.append(
-            f"| {name} | {mean(r1):.2f} | {mean(r3):.2f} | {mean(r5):.2f} | {mean(rr):.2f} | {mean(nd):.2f} | {mean(ms):.1f} |"
-        )
+        cells = " | ".join(f"{mean(v):.2f}" for v in (r1, r3, r5, rr, nd))
+        lines.append(f"| {name} | {cells} | {mean(ms):.1f} |")
 
     # end-to-end with the default (full) pipeline
     kw, grounded, valid_cites, answered_ok = [], [], [], []

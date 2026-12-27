@@ -1,27 +1,29 @@
 from __future__ import annotations
 
-import json
-import pickle
+import threading
 import time
 from pathlib import Path
+from typing import Any
 
-import numpy as np
-
-from .chunking import chunk_document
+from . import index as store
 from .config import Settings
 from .embeddings import Embedder, make_embedder
+from .errors import EmptyIndexError
 from .generation import NO_ANSWER, ExtractiveGenerator, Generator, LLMGenerator, fit_hits
 from .grounding import extract_citation_numbers, grounding_report
 from .llm import LLM, AnthropicLLM
 from .loaders import load_paths
 from .query import expand_query
-from .rerank import LexicalReranker, Reranker
-from .retrieval import HybridRetriever
+from .rerank import LexicalReranker, Reranker, coverage
 from .schema import Answer, Chunk, Citation, Document, Hit
 
 
 class RAGPipeline:
-    """ingest -> chunk -> embed + BM25 index -> [multi-query -> hybrid retrieve -> rerank] -> generate -> ground."""
+    """Index documents, retrieve passages, and answer with checked citations.
+
+    Safe to share between threads: an update builds a new index and swaps it in, so queries that are
+    already running finish on the old one.
+    """
 
     def __init__(
         self,
@@ -32,64 +34,53 @@ class RAGPipeline:
         llm: LLM | None = None,
     ):
         self.s = settings or Settings()
-        self.embedder = embedder or make_embedder(self.s.embedder, self.s.embedding_dim, self.s.st_model)
+        self._embedder = embedder or make_embedder(self.s.embedder, self.s.embedding_dim, self.s.st_model)
         self.reranker = reranker or LexicalReranker()
         if llm is None and self.s.generator == "anthropic":
             llm = AnthropicLLM(self.s.model)
         self.llm = llm
         self.generator = generator or (LLMGenerator(llm) if llm else ExtractiveGenerator())
-        self.documents: dict[str, Document] = {}
-        self.chunks: list[Chunk] = []
-        self.matrix: np.ndarray | None = None
-        self.retriever: HybridRetriever | None = None
+        self._index: store.Index | None = None
+        self._write = threading.Lock()
 
     # ---------------- indexing ----------------
-    def add_documents(self, docs: list[Document]) -> dict[str, int]:
-        for d in docs:
-            self.documents[d.id] = d
-        return self._build(fit=True)
+    @property
+    def documents(self) -> dict[str, Document]:
+        return {k: e.document for k, e in self._index.entries.items()} if self._index else {}
 
-    def ingest_paths(self, paths: list[str]) -> dict[str, int]:
+    @property
+    def chunks(self) -> list[Chunk]:
+        return self._index.chunks if self._index else []
+
+    def add_documents(self, docs: list[Document]) -> store.UpdateStats:
+        """Add or replace documents. Documents that have not changed are skipped."""
+        with self._write:
+            self._index, stats = store.update(self._index, self._embedder, self.s, add=docs)
+        return stats
+
+    def remove_documents(self, ids: list[str]) -> store.UpdateStats:
+        with self._write:
+            known = self._index.entries if self._index else {}
+            missing = [i for i in ids if i not in known]
+            if missing:
+                raise KeyError(f"not indexed: {missing}")
+            self._index, stats = store.update(self._index, self._embedder, self.s, remove=ids)
+        return stats
+
+    def ingest_paths(self, paths: list[str]) -> store.UpdateStats:
         return self.add_documents(load_paths(paths))
-
-    def _build(self, fit: bool, matrix: np.ndarray | None = None) -> dict[str, int]:
-        self.chunks = [
-            c
-            for d in self.documents.values()
-            for c in chunk_document(d, self.s.chunk_size, self.s.chunk_overlap)
-        ]
-        if not self.chunks:
-            raise ValueError("no text to index")
-        texts = [c.index_text for c in self.chunks]
-        if fit:
-            self.embedder.fit(texts)
-        self.matrix = matrix if matrix is not None else self.embedder.embed(texts)
-        self.retriever = HybridRetriever(self.chunks, self.embedder, self.matrix, self.s.rrf_k)
-        return {"documents": len(self.documents), "chunks": len(self.chunks)}
 
     # ---------------- persistence ----------------
     def save(self, directory: str | Path) -> None:
-        d = Path(directory)
-        d.mkdir(parents=True, exist_ok=True)
-        (d / "documents.json").write_text(
-            json.dumps([vars(x) for x in self.documents.values()]), encoding="utf-8"
-        )
-        (d / "settings.json").write_text(json.dumps(self.s.to_dict(), indent=2), encoding="utf-8")
-        np.save(d / "dense.npy", self.matrix)
-        with open(d / "embedder.pkl", "wb") as f:
-            pickle.dump(self.embedder, f)
+        if self._index is None:
+            raise EmptyIndexError("nothing to save: ingest documents first")
+        store.save(self._index, self.s, directory)
 
     @classmethod
-    def load(cls, directory: str | Path, **kwargs) -> RAGPipeline:
-        d = Path(directory)
-        settings = Settings(**json.loads((d / "settings.json").read_text(encoding="utf-8")))
-        with open(d / "embedder.pkl", "rb") as f:  # only load indexes you created yourself
-            embedder = pickle.load(f)
-        p = cls(settings, embedder=embedder, **kwargs)
-        p.documents = {
-            x["id"]: Document(**x) for x in json.loads((d / "documents.json").read_text(encoding="utf-8"))
-        }
-        p._build(fit=False, matrix=np.load(d / "dense.npy"))
+    def load(cls, directory: str | Path, **kwargs: Any) -> RAGPipeline:
+        index, settings = store.load(directory)
+        p = cls(settings, embedder=index.embedder, **kwargs)
+        p._index = index
         return p
 
     # ---------------- retrieval ----------------
@@ -102,7 +93,9 @@ class RAGPipeline:
         multi_query: bool | None = None,
         filters: dict | None = None,
     ) -> tuple[list[Hit], dict[str, float]]:
-        assert self.retriever is not None, "index is empty - ingest documents first"
+        index = self._index
+        if index is None:
+            raise EmptyIndexError("the index is empty: ingest documents first")
         k = k or self.s.top_k
         mode = mode or self.s.retrieval_mode
         rerank = self.s.rerank if rerank is None else rerank
@@ -114,7 +107,7 @@ class RAGPipeline:
         t["expand"] = (time.perf_counter() - t0) * 1000
 
         t0 = time.perf_counter()
-        hits = self.retriever.search_many(queries, self.s.candidates, mode, filters, self.s.mmr_lambda)
+        hits = index.retriever.search_many(queries, self.s.candidates, mode, filters, self.s.mmr_lambda)
         t["retrieve"] = (time.perf_counter() - t0) * 1000
 
         t0 = time.perf_counter()
@@ -127,7 +120,7 @@ class RAGPipeline:
         self, question: str, k: int | None = None, mode: str | None = None, filters: dict | None = None
     ) -> Answer:
         hits, timings = self.retrieve(question, k, mode, filters=filters)
-        best_cov = max((h.features.get("coverage", 0.0) for h in hits), default=0.0)
+        best_cov = max((coverage(question, h.chunk) for h in hits), default=0.0)
         if not hits or best_cov < self.s.min_coverage:
             return Answer(
                 question,

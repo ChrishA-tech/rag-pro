@@ -1,23 +1,66 @@
 name: CI
 on: [push, pull_request]
+permissions:
+  contents: read
 jobs:
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e ".[dev]"
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: mypy
+      - name: Known vulnerabilities in dependencies
+        run: pip-audit --skip-editable
+
   test:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ["3.10", "3.11", "3.12"]
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python-version }}
+          cache: pip
       - run: pip install -e ".[dev]"
-      - run: pytest -q
+      - run: pytest -q --cov --cov-fail-under=88
       - run: python -m evaluation.run_eval
+
+  benchmark:
+    name: Retrieval quality gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e .
+      - run: python -m evaluation.cranfield --min-ndcg 0.39
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - run: docker build -t rag-pro .
+      - name: Start the container and ask it a question
+        run: |
+          docker run -d --name rag -p 8000:8000 -e RAG_API_KEY=ci-only rag-pro
+          curl --retry 20 --retry-delay 1 --retry-all-errors -fsS localhost:8000/health
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST localhost:8000/query -H 'content-type: application/json' -d '{"question":"What does MRR measure?"}')" = 401
+          curl -fsS -X POST localhost:8000/query -H 'X-API-Key: ci-only' -H 'content-type: application/json' -d '{"question":"What does MRR measure?"}' | grep -q citations
+          test "$(docker exec rag id -un)" = app
 
   deliver:
     name: Package checked source
-    needs: [test]
+    needs: [quality, test, benchmark, docker]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 5

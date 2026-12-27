@@ -3,10 +3,11 @@ from __future__ import annotations
 import re
 
 _STOP = set(
-    "a an the of to in on for and or is are was were be been being it its this that these those with as by at "
-    "from how what which who whom why when where do does did can could should would will you your i we they he "
-    "she not no than then so if into about over under between via using use used there their them our out up "
-    "each any some more most also may might must have has had get gets".split()
+    "a an the of to in on for and or is are was were be been being it its this that these those with "
+    "as by at from how what which who whom why when where do does did can could should would will "
+    "you your i we they he she not no than then so if into about over under between via using use "
+    "used there their them our out up each any some more most also may might must have has had get "
+    "gets ".split()
 )
 _TOK = re.compile(r"[a-z0-9]+")
 _SENT = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\[(\"'])")

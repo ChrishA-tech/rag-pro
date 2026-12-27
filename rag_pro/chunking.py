@@ -44,7 +44,8 @@ def chunk_document(doc: Document, chunk_size: int = 600, overlap: int = 100) -> 
                 metadata=dict(doc.metadata),
             )
         )
-        tail, total = [], 0
+        tail: list[tuple[str, str]] = []
+        total = 0
         for u in reversed(cur):
             if total + len(u[0]) > overlap:
                 break

@@ -1,9 +1,8 @@
 # RAG Pro - Advanced Retrieval-Augmented Generation
 
-A compact, production-style RAG toolkit: heading-aware chunking, **hybrid retrieval** (BM25 + dense with
-Reciprocal Rank Fusion), multi-query expansion, optional MMR diversity, reranking, **cited answers**, a
-**grounding check**, **abstention** on out-of-scope questions, an evaluation harness with an ablation study,
-a FastAPI service, CLI, Docker and CI.
+A compact RAG toolkit: heading-aware chunking, **hybrid retrieval** (BM25 + dense with Reciprocal Rank Fusion),
+**cited answers**, a **grounding check**, **abstention** on out-of-scope questions, **incremental indexing**, a
+guarded FastAPI service, CLI and Docker. Retrieval quality is measured on a public benchmark and gated in CI.
 
 Runs fully **offline** (no model downloads, no API key). Swap in sentence-transformers, a cross-encoder
 reranker and an Anthropic LLM via optional extras.
@@ -19,12 +18,12 @@ flowchart LR
         C --> E[(Dense matrix)]
     end
     subgraph Query
-        Q[Question] --> X[Multi-query expansion]
+        Q[Question] --> X[Optional multi-query]
         X --> R1[Dense search]
         X --> R2[BM25 search]
         R1 --> F[RRF fusion + optional MMR]
         R2 --> F
-        F --> RR[Reranker]
+        F --> RR[Optional reranker]
         RR --> T{Best coverage >= threshold?}
         T -- no --> AB[Abstain]
         T -- yes --> G[Generator with numbered context]
@@ -41,17 +40,18 @@ flowchart LR
 | Embeddings | `rag_pro/embeddings.py` | offline LSA (TF-IDF + SVD) or `sentence-transformers` |
 | Lexical search | `rag_pro/bm25.py` | Okapi BM25 with inverted index |
 | Fusion / diversity | `rag_pro/retrieval.py` | weighted RRF across retrievers *and* query variants, MMR, metadata filters |
-| Reranking | `rag_pro/rerank.py` | lexical reranker (offline) or cross-encoder |
+| Reranking | `rag_pro/rerank.py` | optional: lexical reranker (offline) or cross-encoder |
 | Query expansion | `rag_pro/query.py` | keyword variant offline; LLM paraphrases when an LLM is configured |
 | Generation | `rag_pro/generation.py` | extractive (offline) or LLM with citation + anti-injection prompt |
 | Grounding | `rag_pro/grounding.py` | per-sentence support score, invalid-citation detection |
-| Pipeline / persistence | `rag_pro/pipeline.py` | ingest, save/load, retrieve, query, per-stage timings |
-| Service | `rag_pro/api.py` | `/health`, `/query`, `/ingest` |
+| Index | `rag_pro/index.py` | incremental updates, atomic swap, pickle-free storage |
+| Pipeline | `rag_pro/pipeline.py` | ingest, remove, retrieve, query, per-stage timings |
+| Service | `rag_pro/api.py` | `/health`, `/query`, `/ingest`, `DELETE /documents/{id}`; API key and rate limit |
 
 ## Quick start
 
 ```bash
-git clone <your-repo-url> && cd rag-pro
+git clone https://github.com/ChrishA-tech/rag-pro && cd rag-pro
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"            # extras: [pdf] [llm] [st]
 
@@ -86,26 +86,46 @@ pip install -e ".[llm,st]"
 export ANTHROPIC_API_KEY=... RAG_GENERATOR=anthropic RAG_EMBEDDER=sentence-transformers
 ```
 
-With an LLM configured, multi-query expansion also uses it to generate paraphrases, and answers are
-generated from numbered passages with a "cite or say I don't know" prompt that treats context as untrusted.
+Answers are then generated from numbered passages with a "cite or say I don't know" prompt that treats context as untrusted.
 Plug in `CrossEncoderReranker` via `RAGPipeline(reranker=...)`.
 
 ## Evaluation
 
-`make eval` (or `python -m evaluation.run_eval`) runs an ablation over retrieval strategies plus end-to-end checks.
-Latest run on the bundled corpus:
+### Public benchmark: Cranfield
+`make benchmark` downloads the Cranfield collection (1,400 aerodynamics abstracts with human relevance
+judgements), checks its hash and scores each setup. Settings were chosen on the odd-numbered queries. These are
+the 112 even-numbered ones, over 1,398 documents and 3,138 chunks:
 
-Corpus: 8 documents, 16 chunks. 18 answerable questions, 3 unanswerable.
+| Configuration | Recall@10 | MRR@10 | nDCG@10 | nDCG difference from default (95% interval) | ms/query |
+|---|---|---|---|---|---|
+| BM25 | 0.373 | 0.545 | 0.371 | -0.056 to -0.006 | 0.2 |
+| Dense (LSA) | 0.423 | 0.525 | 0.394 | -0.027 to +0.010 | 0.5 |
+| Hybrid (default) | 0.420 | 0.554 | 0.403 | - | 0.7 |
+| Hybrid + multi-query | 0.415 | 0.552 | 0.398 | -0.010 to -0.001 | 1.3 |
+| Hybrid + lexical rerank | 0.393 | 0.548 | 0.381 | -0.043 to -0.002 | 4.8 |
+
+**What this changed.** Version 0.1 reranked and expanded every query by default. On this benchmark the lexical
+reranker lowers nDCG@10 and multi-query adds time without helping, so both are now off by default. Hybrid search
+beats BM25; its lead over dense search alone is not statistically clear.
+
+**Indexing.** Adding 10 documents to the full index took 0.16 s against 4.93 s for a full build. Only the
+21 new chunks were embedded. Times are from one 2-core machine.
+
+CI fails if the default setup drops below nDCG@10 of 0.39.
+
+### Smoke test: bundled documents
+`make eval` runs 21 questions over 8 bundled documents (16 chunks).
+18 questions can be answered from them and 3 cannot.
 
 ### Retrieval ablation (document-level)
 
 | Configuration | Recall@1 | Recall@3 | Recall@5 | MRR | nDCG@5 | ms/query |
 |---|---|---|---|---|---|---|
 | BM25 only | 0.86 | 0.94 | 0.94 | 0.92 | 0.92 | 0.1 |
-| Dense (LSA) only | 0.81 | 0.94 | 0.94 | 0.89 | 0.90 | 0.5 |
-| Hybrid (RRF) | 0.81 | 0.94 | 0.94 | 0.89 | 0.90 | 0.5 |
-| Hybrid + rerank | 0.81 | 0.94 | 0.94 | 0.89 | 0.90 | 1.5 |
-| Hybrid + rerank + multi-query | 0.81 | 0.94 | 0.94 | 0.89 | 0.90 | 1.9 |
+| Dense (LSA) only | 0.81 | 0.94 | 0.94 | 0.89 | 0.90 | 0.1 |
+| Hybrid (RRF) | 0.81 | 0.94 | 0.94 | 0.89 | 0.90 | 0.2 |
+| Hybrid + rerank | 0.81 | 0.94 | 0.94 | 0.89 | 0.90 | 0.8 |
+| Hybrid + rerank + multi-query | 0.81 | 0.94 | 0.94 | 0.89 | 0.90 | 0.9 |
 
 ### End-to-end (full pipeline, extractive generator)
 
@@ -117,12 +137,8 @@ Corpus: 8 documents, 16 chunks. 18 answerable questions, 3 unanswerable.
 | Grounded answers | 1.00 |
 | Answers with valid citations | 1.00 |
 
-**Read these numbers honestly:** the bundled corpus is tiny (16 chunks), so every strategy retrieves well and the
-extra stages (rerank, multi-query) show no gain here - they cost a little latency. The harness exists so you can
-measure the same ablation on your own, larger corpus and QA set (edit `evaluation/dataset.py`). The sample
-questions were also written by the same author as the documents, so treat 100% abstention/grounding as a smoke
-test, not a benchmark. "Keyword recall" is a crude proxy for answer correctness; use an LLM judge or human review
-for real quality claims.
+**This is a smoke test, not a benchmark.** The corpus is tiny and its questions were written by the same author as
+the documents, so every strategy scores well. "Keyword recall" is a crude proxy for answer correctness.
 
 ## Design notes
 
@@ -131,20 +147,36 @@ for real quality claims.
 - **Abstention signal:** absolute query-term coverage of the best chunk (not the relative fused score, which is always 1.0 for the top hit).
 - **Grounding check is a proxy:** lexical overlap catches fabricated content but not subtle contradictions; add NLI or an LLM judge for high stakes.
 - **Security:** retrieved text is untrusted (indirect prompt injection). Pair with an input/output guard such as a LangGraph guardrail pipeline.
-- **Persistence:** `embedder.pkl` is a pickle - only load indexes you built yourself.
+- **Updates:** each update builds a new index and swaps it in, so running queries never see half an update. LSA
+  vectors depend on the corpus, so the embedder is refitted once the index grows or shrinks by more than 20%.
+- **Storage:** indexes are JSON and plain numpy arrays, written to a temporary folder and swapped in. No pickle, so
+  loading one cannot run code. Indexes from version 0.1 must be built again.
 
-## Limitations / next steps
+## API access
 
-Incremental indexing (currently rebuilds the index on each ingest), an ANN index (FAISS/HNSW) beyond ~100k chunks,
-learned reranking, NLI-based faithfulness, query routing, streaming responses, auth and rate limiting on the API.
+| Setting | Effect |
+|---|---|
+| `RAG_API_KEY` unset | `/query` is open; `/ingest` and `DELETE /documents/{id}` return 403 |
+| `RAG_API_KEY` set | every route except `/health` needs the `X-API-Key` header |
+| `RAG_RATE_LIMIT` | requests per minute per client address (default 60), then 429 with `Retry-After` |
+
+Changes made over the API stay in memory; use `rag-pro ingest` to update the index on disk.
+
+## Limitations
+
+- Cranfield is small and covers one subject, so test on your own documents before relying on these settings.
+- The neural embedder and cross-encoder are supported but have not been benchmarked here.
+- Search compares against every chunk. That is fast at this size; an approximate index only pays off far above it.
+- The rate limit is per process and per address. Behind a proxy or several workers, enforce it at the gateway.
+- Grounding is checked by word overlap, which misses subtle contradictions.
 
 ## Layout
 
 ```
 rag_pro/       library (pipeline, retrieval, generation, grounding, api, cli)
 data/          sample_docs/ (8 markdown files)
-evaluation/    dataset.py  metrics.py  run_eval.py  results.md
-tests/         17 tests
+evaluation/    cranfield.py (benchmark)  run_eval.py (smoke test)  metrics.py
+tests/         42 tests
 Dockerfile  Makefile  pyproject.toml  .github/workflows/ci.yml
 ```
 
