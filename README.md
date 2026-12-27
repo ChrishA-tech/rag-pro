@@ -176,7 +176,7 @@ Changes made over the API stay in memory; use `rag-pro ingest` to update the ind
 rag_pro/       library (pipeline, retrieval, generation, grounding, api, cli)
 data/          sample_docs/ (8 markdown files)
 evaluation/    cranfield.py (benchmark)  run_eval.py (smoke test)  metrics.py
-tests/         42 tests
+tests/         44 tests
 Dockerfile  Makefile  pyproject.toml  .github/workflows/ci.yml
 ```
 

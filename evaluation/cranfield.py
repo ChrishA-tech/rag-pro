@@ -14,7 +14,9 @@ import json
 import re
 import sys
 import time
+import urllib.error
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
 from statistics import mean
 from typing import Any
@@ -43,6 +45,20 @@ CONFIGS: dict[str, dict[str, Any]] = {
 }
 
 
+def fetch(url: str, attempts: int = 5, pause: Callable[[float], None] = time.sleep) -> bytes:
+    """Read a URL, waiting and trying again on network errors and 429 or 5xx replies."""
+    for attempt in range(attempts):
+        try:
+            with urllib.request.urlopen(url, timeout=60) as r:  # noqa: S310 (fixed https URL)
+                return bytes(r.read())
+        except OSError as e:
+            final = isinstance(e, urllib.error.HTTPError) and e.code < 500 and e.code != 429
+            if final or attempt == attempts - 1:
+                raise
+            pause(2**attempt)
+    raise AssertionError("unreachable")
+
+
 def download(folder: Path) -> dict[str, str]:
     """Fetch the pinned files once and check their hashes, so every run uses the same data."""
     folder.mkdir(parents=True, exist_ok=True)
@@ -50,8 +66,7 @@ def download(folder: Path) -> dict[str, str]:
     for name, digest in FILES.items():
         path = folder / name
         if not path.exists():
-            with urllib.request.urlopen(f"{SOURCE}/{name}", timeout=60) as r:  # noqa: S310 (fixed https URL)
-                path.write_bytes(r.read())
+            path.write_bytes(fetch(f"{SOURCE}/{name}"))
         raw = path.read_bytes()
         if hashlib.sha256(raw).hexdigest() != digest:
             path.unlink()
