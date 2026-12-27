@@ -1,17 +1,18 @@
 from __future__ import annotations
 
-from typing import List, Protocol
+import itertools
+from typing import Protocol
 
 from .schema import Hit
 from .text import tokenize
 
 
 class Reranker(Protocol):
-    def rerank(self, query: str, hits: List[Hit], top_n: int) -> List[Hit]: ...
+    def rerank(self, query: str, hits: list[Hit], top_n: int) -> list[Hit]: ...
 
 
-def _bigrams(toks: List[str]) -> set:
-    return set(zip(toks, toks[1:]))
+def _bigrams(toks: list[str]) -> set:
+    return set(itertools.pairwise(toks))
 
 
 class LexicalReranker:
@@ -24,7 +25,7 @@ class LexicalReranker:
     def __init__(self, w_cov: float = 0.55, w_bi: float = 0.15, w_ret: float = 0.30):
         self.w = (w_cov, w_bi, w_ret)
 
-    def rerank(self, query: str, hits: List[Hit], top_n: int) -> List[Hit]:
+    def rerank(self, query: str, hits: list[Hit], top_n: int) -> list[Hit]:
         q = tokenize(query)
         qset, qbi = set(q), _bigrams(q)
         out = []
@@ -43,11 +44,12 @@ class CrossEncoderReranker:
 
     def __init__(self, model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"):
         from sentence_transformers import CrossEncoder  # lazy
+
         self.model = CrossEncoder(model)
         self._lex = LexicalReranker()
 
-    def rerank(self, query: str, hits: List[Hit], top_n: int) -> List[Hit]:
+    def rerank(self, query: str, hits: list[Hit], top_n: int) -> list[Hit]:
         scores = self.model.predict([(query, h.chunk.index_text) for h in hits])
         feats = {id(h): self._lex.rerank(query, [h], 1)[0].features for h in hits}
-        ranked = sorted(zip(hits, scores), key=lambda x: -float(x[1]))[:top_n]
+        ranked = sorted(zip(hits, scores, strict=False), key=lambda x: -float(x[1]))[:top_n]
         return [Hit(h.chunk, float(s), feats[id(h)]) for h, s in ranked]

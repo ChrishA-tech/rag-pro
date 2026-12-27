@@ -1,14 +1,14 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field, asdict
-from typing import Any, Dict, List
+from dataclasses import asdict, dataclass, field
+from typing import Any
 
 
 @dataclass
 class Document:
     id: str
     text: str
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -18,7 +18,7 @@ class Chunk:
     text: str
     heading: str
     index: int
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
 
     @property
     def index_text(self) -> str:
@@ -30,7 +30,7 @@ class Chunk:
 class Hit:
     chunk: Chunk
     score: float
-    features: Dict[str, float] = field(default_factory=dict)
+    features: dict[str, float] = field(default_factory=dict)
 
 
 @dataclass
@@ -46,19 +46,24 @@ class Citation:
 class Answer:
     question: str
     answer: str
-    citations: List[Citation]
+    citations: list[Citation]
     confidence: float
     grounded: bool
     abstained: bool
-    grounding: Dict[str, Any]
-    retrieved: List[Hit]
-    timings_ms: Dict[str, float]
+    grounding: dict[str, Any]
+    retrieved: list[Hit]
+    timings_ms: dict[str, float]
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
         d["retrieved"] = [
-            {"chunk_id": h.chunk.id, "doc_id": h.chunk.doc_id, "heading": h.chunk.heading,
-             "score": round(h.score, 4), "features": {k: round(v, 3) for k, v in h.features.items()}}
+            {
+                "chunk_id": h.chunk.id,
+                "doc_id": h.chunk.doc_id,
+                "heading": h.chunk.heading,
+                "score": round(h.score, 4),
+                "features": {k: round(v, 3) for k, v in h.features.items()},
+            }
             for h in self.retrieved
         ]
         return d

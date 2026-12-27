@@ -31,7 +31,9 @@ def test_abstains_on_offtopic(pipe):
 
 def test_modes_return_hits(pipe):
     for mode in ("dense", "bm25", "hybrid"):
-        hits, _ = pipe.retrieve("how does hybrid search merge rankings", mode=mode, rerank=False, multi_query=False)
+        hits, _ = pipe.retrieve(
+            "how does hybrid search merge rankings", mode=mode, rerank=False, multi_query=False
+        )
         assert hits
 
 
@@ -49,8 +51,12 @@ def test_save_load_roundtrip(pipe, tmp_path):
 
 def test_add_documents_changes_answers():
     p = RAGPipeline()
-    p.add_documents([Document("a", "# Pets\n\nThe office cat is called Biscuit and she sleeps on the printer."),
-                     Document("b", "# Cars\n\nThe company car is a blue hatchback with a diesel engine.")])
+    p.add_documents(
+        [
+            Document("a", "# Pets\n\nThe office cat is called Biscuit and she sleeps on the printer."),
+            Document("b", "# Cars\n\nThe company car is a blue hatchback with a diesel engine."),
+        ]
+    )
     a = p.query("What is the office cat called?")
     assert "Biscuit" in a.answer and a.citations[0].doc_id == "a"
 

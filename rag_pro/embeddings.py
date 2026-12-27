@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from typing import List, Protocol
+import itertools
+from typing import Protocol
 
 import numpy as np
 from sklearn.decomposition import TruncatedSVD
@@ -10,13 +11,13 @@ from .text import tokenize
 
 
 class Embedder(Protocol):
-    def fit(self, texts: List[str]) -> "Embedder": ...
-    def embed(self, texts: List[str]) -> np.ndarray: ...
+    def fit(self, texts: list[str]) -> Embedder: ...
+    def embed(self, texts: list[str]) -> np.ndarray: ...
 
 
-def _analyze(text: str) -> List[str]:
+def _analyze(text: str) -> list[str]:
     toks = tokenize(text)
-    return toks + [a + "_" + b for a, b in zip(toks, toks[1:])]
+    return toks + [a + "_" + b for a, b in itertools.pairwise(toks)]
 
 
 def _l2(m: np.ndarray) -> np.ndarray:
@@ -34,13 +35,13 @@ class LSAEmbedder:
         self.vec = TfidfVectorizer(analyzer=_analyze, sublinear_tf=True)
         self.svd: TruncatedSVD | None = None
 
-    def fit(self, texts: List[str]) -> "LSAEmbedder":
+    def fit(self, texts: list[str]) -> LSAEmbedder:
         x = self.vec.fit_transform(texts)
         n = max(1, min(self.dim, x.shape[1] - 1, x.shape[0] - 1))
         self.svd = TruncatedSVD(n_components=n, random_state=0).fit(x)
         return self
 
-    def embed(self, texts: List[str]) -> np.ndarray:
+    def embed(self, texts: list[str]) -> np.ndarray:
         assert self.svd is not None, "call fit() first"
         return _l2(self.svd.transform(self.vec.transform(texts)))
 
@@ -53,10 +54,10 @@ class SentenceTransformerEmbedder:
             raise ImportError("needs: pip install 'rag-pro[st]'") from e
         self.model = SentenceTransformer(model_name)
 
-    def fit(self, texts: List[str]) -> "SentenceTransformerEmbedder":
+    def fit(self, texts: list[str]) -> SentenceTransformerEmbedder:
         return self
 
-    def embed(self, texts: List[str]) -> np.ndarray:
+    def embed(self, texts: list[str]) -> np.ndarray:
         return _l2(np.asarray(self.model.encode(texts, show_progress_bar=False)))
 
 

@@ -4,18 +4,18 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "rag-pro"
-version = "0.1.0"
-description = "Production-style RAG: hybrid retrieval, reranking, multi-query, grounding checks, evaluation, API"
+version = "0.2.0"
+description = "Hybrid RAG with incremental indexing, grounding checks, a public retrieval benchmark and a guarded API"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
-dependencies = ["numpy>=1.24", "scikit-learn>=1.3", "fastapi>=0.110", "uvicorn>=0.27", "pydantic>=2"]
+dependencies = ["numpy>=1.24", "scipy>=1.10", "scikit-learn>=1.3", "fastapi>=0.110", "uvicorn>=0.27", "pydantic>=2"]
 
 [project.optional-dependencies]
 pdf = ["pypdf>=4"]
 llm = ["anthropic>=0.40"]
 st = ["sentence-transformers>=2.7"]
-dev = ["pytest>=8", "httpx>=0.27"]
+dev = ["pytest>=8", "pytest-cov>=5", "httpx>=0.27", "ruff>=0.6", "mypy>=1.10", "pip-audit>=2.7"]
 
 [project.scripts]
 rag-pro = "rag_pro.cli:main"
@@ -26,3 +26,26 @@ include = ["rag_pro*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+
+[tool.coverage.run]
+source = ["rag_pro"]
+branch = true
+
+[tool.ruff]
+line-length = 110
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "SIM", "RUF"]
+ignore = ["RUF001", "SIM905"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101", "S105", "S106"]
+
+[tool.mypy]
+python_version = "3.10"
+disallow_untyped_defs = true
+check_untyped_defs = true
+warn_unused_ignores = true
+ignore_missing_imports = true
+files = ["rag_pro", "evaluation"]

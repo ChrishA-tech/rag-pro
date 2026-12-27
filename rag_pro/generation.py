@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import List, Protocol, Tuple
+from typing import Protocol
 
 from .llm import LLM
 from .schema import Hit
@@ -16,7 +16,7 @@ SYSTEM_PROMPT = (
 NO_ANSWER = "I don't have enough information in the knowledge base to answer that."
 
 
-def fit_hits(hits: List[Hit], max_chars: int) -> List[Hit]:
+def fit_hits(hits: list[Hit], max_chars: int) -> list[Hit]:
     used, total = [], 0
     for h in hits:
         if used and total + len(h.chunk.text) > max_chars:
@@ -26,7 +26,7 @@ def fit_hits(hits: List[Hit], max_chars: int) -> List[Hit]:
     return used
 
 
-def build_context(hits: List[Hit]) -> str:
+def build_context(hits: list[Hit]) -> str:
     blocks = []
     for n, h in enumerate(hits, start=1):
         section = f", section: {h.chunk.heading}" if h.chunk.heading else ""
@@ -35,7 +35,7 @@ def build_context(hits: List[Hit]) -> str:
 
 
 class Generator(Protocol):
-    def generate(self, question: str, hits: List[Hit]) -> str: ...
+    def generate(self, question: str, hits: list[Hit]) -> str: ...
 
 
 class ExtractiveGenerator:
@@ -49,14 +49,16 @@ class ExtractiveGenerator:
         self.max_sentences = max_sentences
         self.relative_cutoff = relative_cutoff
 
-    def generate(self, question: str, hits: List[Hit]) -> str:
+    def generate(self, question: str, hits: list[Hit]) -> str:
         q = set(tokenize(question))
-        sents = {}   # (hit number, sentence index) -> (sentence, coverage)
+        sents = {}  # (hit number, sentence index) -> (sentence, coverage)
         for n, h in enumerate(hits, start=1):
             for j, sent in enumerate(split_sentences(h.chunk.text)):
                 st = set(tokenize(sent))
                 sents[(n, j)] = (sent.strip(), len(q & st) / max(1, len(q)))
-        ranked = sorted(((cov - 0.02 * n, n, j) for (n, j), (_, cov) in sents.items() if cov > 0), reverse=True)
+        ranked = sorted(
+            ((cov - 0.02 * n, n, j) for (n, j), (_, cov) in sents.items() if cov > 0), reverse=True
+        )
         if not ranked:
             return ""
         best = ranked[0][0]
@@ -65,7 +67,7 @@ class ExtractiveGenerator:
             if score < self.relative_cutoff * best or len(picked) >= self.max_sentences:
                 break
             picked.append((n, j))
-        for n, j in list(picked):                      # adjacent-sentence expansion
+        for n, j in list(picked):  # adjacent-sentence expansion
             nxt = sents.get((n, j + 1))
             if nxt and nxt[1] > 0 and (n, j + 1) not in picked:
                 picked.append((n, j + 1))
@@ -82,6 +84,6 @@ class LLMGenerator:
     def __init__(self, llm: LLM):
         self.llm = llm
 
-    def generate(self, question: str, hits: List[Hit]) -> str:
+    def generate(self, question: str, hits: list[Hit]) -> str:
         user = f"Context passages:\n\n{build_context(hits)}\n\nQuestion: {question}"
         return self.llm.complete(SYSTEM_PROMPT, user).strip()

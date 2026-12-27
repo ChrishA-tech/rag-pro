@@ -4,7 +4,6 @@ import json
 import pickle
 import time
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
@@ -24,9 +23,14 @@ from .schema import Answer, Chunk, Citation, Document, Hit
 class RAGPipeline:
     """ingest -> chunk -> embed + BM25 index -> [multi-query -> hybrid retrieve -> rerank] -> generate -> ground."""
 
-    def __init__(self, settings: Optional[Settings] = None, embedder: Optional[Embedder] = None,
-                 generator: Optional[Generator] = None, reranker: Optional[Reranker] = None,
-                 llm: Optional[LLM] = None):
+    def __init__(
+        self,
+        settings: Settings | None = None,
+        embedder: Embedder | None = None,
+        generator: Generator | None = None,
+        reranker: Reranker | None = None,
+        llm: LLM | None = None,
+    ):
         self.s = settings or Settings()
         self.embedder = embedder or make_embedder(self.s.embedder, self.s.embedding_dim, self.s.st_model)
         self.reranker = reranker or LexicalReranker()
@@ -34,23 +38,26 @@ class RAGPipeline:
             llm = AnthropicLLM(self.s.model)
         self.llm = llm
         self.generator = generator or (LLMGenerator(llm) if llm else ExtractiveGenerator())
-        self.documents: Dict[str, Document] = {}
-        self.chunks: List[Chunk] = []
-        self.matrix: Optional[np.ndarray] = None
-        self.retriever: Optional[HybridRetriever] = None
+        self.documents: dict[str, Document] = {}
+        self.chunks: list[Chunk] = []
+        self.matrix: np.ndarray | None = None
+        self.retriever: HybridRetriever | None = None
 
     # ---------------- indexing ----------------
-    def add_documents(self, docs: List[Document]) -> Dict[str, int]:
+    def add_documents(self, docs: list[Document]) -> dict[str, int]:
         for d in docs:
             self.documents[d.id] = d
         return self._build(fit=True)
 
-    def ingest_paths(self, paths: List[str]) -> Dict[str, int]:
+    def ingest_paths(self, paths: list[str]) -> dict[str, int]:
         return self.add_documents(load_paths(paths))
 
-    def _build(self, fit: bool, matrix: Optional[np.ndarray] = None) -> Dict[str, int]:
-        self.chunks = [c for d in self.documents.values()
-                       for c in chunk_document(d, self.s.chunk_size, self.s.chunk_overlap)]
+    def _build(self, fit: bool, matrix: np.ndarray | None = None) -> dict[str, int]:
+        self.chunks = [
+            c
+            for d in self.documents.values()
+            for c in chunk_document(d, self.s.chunk_size, self.s.chunk_overlap)
+        ]
         if not self.chunks:
             raise ValueError("no text to index")
         texts = [c.index_text for c in self.chunks]
@@ -64,33 +71,43 @@ class RAGPipeline:
     def save(self, directory: str | Path) -> None:
         d = Path(directory)
         d.mkdir(parents=True, exist_ok=True)
-        (d / "documents.json").write_text(json.dumps([vars(x) for x in self.documents.values()]), encoding="utf-8")
+        (d / "documents.json").write_text(
+            json.dumps([vars(x) for x in self.documents.values()]), encoding="utf-8"
+        )
         (d / "settings.json").write_text(json.dumps(self.s.to_dict(), indent=2), encoding="utf-8")
         np.save(d / "dense.npy", self.matrix)
         with open(d / "embedder.pkl", "wb") as f:
             pickle.dump(self.embedder, f)
 
     @classmethod
-    def load(cls, directory: str | Path, **kwargs) -> "RAGPipeline":
+    def load(cls, directory: str | Path, **kwargs) -> RAGPipeline:
         d = Path(directory)
         settings = Settings(**json.loads((d / "settings.json").read_text(encoding="utf-8")))
-        with open(d / "embedder.pkl", "rb") as f:   # only load indexes you created yourself
+        with open(d / "embedder.pkl", "rb") as f:  # only load indexes you created yourself
             embedder = pickle.load(f)
         p = cls(settings, embedder=embedder, **kwargs)
-        p.documents = {x["id"]: Document(**x) for x in json.loads((d / "documents.json").read_text(encoding="utf-8"))}
+        p.documents = {
+            x["id"]: Document(**x) for x in json.loads((d / "documents.json").read_text(encoding="utf-8"))
+        }
         p._build(fit=False, matrix=np.load(d / "dense.npy"))
         return p
 
     # ---------------- retrieval ----------------
-    def retrieve(self, question: str, k: Optional[int] = None, mode: Optional[str] = None,
-                 rerank: Optional[bool] = None, multi_query: Optional[bool] = None,
-                 filters: Optional[Dict] = None) -> Tuple[List[Hit], Dict[str, float]]:
+    def retrieve(
+        self,
+        question: str,
+        k: int | None = None,
+        mode: str | None = None,
+        rerank: bool | None = None,
+        multi_query: bool | None = None,
+        filters: dict | None = None,
+    ) -> tuple[list[Hit], dict[str, float]]:
         assert self.retriever is not None, "index is empty - ingest documents first"
         k = k or self.s.top_k
         mode = mode or self.s.retrieval_mode
         rerank = self.s.rerank if rerank is None else rerank
         multi_query = self.s.multi_query if multi_query is None else multi_query
-        t: Dict[str, float] = {}
+        t: dict[str, float] = {}
 
         t0 = time.perf_counter()
         queries = expand_query(question, self.llm) if multi_query else [question]
@@ -106,14 +123,23 @@ class RAGPipeline:
         return hits, t
 
     # ---------------- answering ----------------
-    def query(self, question: str, k: Optional[int] = None, mode: Optional[str] = None,
-              filters: Optional[Dict] = None) -> Answer:
+    def query(
+        self, question: str, k: int | None = None, mode: str | None = None, filters: dict | None = None
+    ) -> Answer:
         hits, timings = self.retrieve(question, k, mode, filters=filters)
         best_cov = max((h.features.get("coverage", 0.0) for h in hits), default=0.0)
         if not hits or best_cov < self.s.min_coverage:
-            return Answer(question, NO_ANSWER, [], 0.0, False, True,
-                          {"support_ratio": 0.0, "unsupported_sentences": [], "invalid_citations": [], "ok": False},
-                          hits, timings)
+            return Answer(
+                question,
+                NO_ANSWER,
+                [],
+                0.0,
+                False,
+                True,
+                {"support_ratio": 0.0, "unsupported_sentences": [], "invalid_citations": [], "ok": False},
+                hits,
+                timings,
+            )
 
         t0 = time.perf_counter()
         used = fit_hits(hits, self.s.max_context_chars)
@@ -121,11 +147,28 @@ class RAGPipeline:
         timings["generate"] = (time.perf_counter() - t0) * 1000
 
         report = grounding_report(text, used)
-        citations = [Citation(n, used[n - 1].chunk.id, used[n - 1].chunk.doc_id, used[n - 1].chunk.heading,
-                              used[n - 1].chunk.text[:160])
-                     for n in extract_citation_numbers(text) if 1 <= n <= len(used)]
+        citations = [
+            Citation(
+                n,
+                used[n - 1].chunk.id,
+                used[n - 1].chunk.doc_id,
+                used[n - 1].chunk.heading,
+                used[n - 1].chunk.text[:160],
+            )
+            for n in extract_citation_numbers(text)
+            if 1 <= n <= len(used)
+        ]
         abstained = not text or text.lower().startswith("i don't know")
         confidence = 0.0 if abstained else round(0.6 * min(1.0, best_cov) + 0.4 * report["support_ratio"], 3)
         timings = {k_: round(v, 2) for k_, v in timings.items()}
-        return Answer(question, text or NO_ANSWER, citations, confidence, report["ok"] and not abstained,
-                      abstained, report, used, timings)
+        return Answer(
+            question,
+            text or NO_ANSWER,
+            citations,
+            confidence,
+            report["ok"] and not abstained,
+            abstained,
+            report,
+            used,
+            timings,
+        )

@@ -1,6 +1,6 @@
 import os
 from pathlib import Path
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
@@ -13,20 +13,20 @@ class QueryRequest(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
     k: int = Field(5, ge=1, le=20)
     mode: Literal["dense", "bm25", "hybrid"] = "hybrid"
-    filters: Optional[Dict[str, Any]] = None
+    filters: dict[str, Any] | None = None
 
 
 class DocIn(BaseModel):
     id: str
     text: str = Field(min_length=1)
-    metadata: Dict[str, Any] = {}
+    metadata: dict[str, Any] = {}
 
 
 class IngestRequest(BaseModel):
-    documents: List[DocIn] = Field(min_length=1)
+    documents: list[DocIn] = Field(min_length=1)
 
 
-def create_app(pipeline: Optional[RAGPipeline] = None) -> FastAPI:
+def create_app(pipeline: RAGPipeline | None = None) -> FastAPI:
     app = FastAPI(title="RAG Pro", version="0.1.0")
     state = {"pipeline": pipeline}
     if state["pipeline"] is None:

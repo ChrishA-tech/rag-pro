@@ -41,12 +41,16 @@ def main() -> None:
             print(json.dumps(a.to_dict(), indent=2))
             return
         print(f"\n{a.answer}\n")
-        print(f"confidence={a.confidence}  grounded={a.grounded}  abstained={a.abstained}  timings_ms={a.timings_ms}")
+        print(
+            f"confidence={a.confidence}  grounded={a.grounded}  abstained={a.abstained}  timings_ms={a.timings_ms}"
+        )
         for c in a.citations:
             print(f"  [{c.n}] {c.doc_id} :: {c.heading}")
     elif args.cmd == "serve":
         import os
+
         import uvicorn
+
         os.environ["RAG_INDEX_DIR"] = args.index
         uvicorn.run("rag_pro.api:app", host=args.host, port=args.port)
 

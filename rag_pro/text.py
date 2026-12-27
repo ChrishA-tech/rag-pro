@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import re
-from typing import List
 
 _STOP = set(
     "a an the of to in on for and or is are was were be been being it its this that these those with as by at "
@@ -31,11 +30,11 @@ def stem(t: str) -> str:
     return t
 
 
-def tokenize(text: str, remove_stop: bool = True) -> List[str]:
+def tokenize(text: str, remove_stop: bool = True) -> list[str]:
     toks = _TOK.findall(text.lower())
     return [stem(t) for t in toks if not (remove_stop and t in _STOP)]
 
 
-def split_sentences(text: str) -> List[str]:
+def split_sentences(text: str) -> list[str]:
     text = re.sub(r"\s+", " ", text).strip()
     return [s for s in _SENT.split(text) if s]

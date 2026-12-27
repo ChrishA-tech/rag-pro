@@ -17,6 +17,10 @@ class AnthropicLLM:
         self.model, self.max_tokens = model, max_tokens
 
     def complete(self, system: str, user: str) -> str:
-        r = self.client.messages.create(model=self.model, max_tokens=self.max_tokens, system=system,
-                                        messages=[{"role": "user", "content": user}])
+        r = self.client.messages.create(
+            model=self.model,
+            max_tokens=self.max_tokens,
+            system=system,
+            messages=[{"role": "user", "content": user}],
+        )
         return "".join(b.text for b in r.content if getattr(b, "type", "") == "text")

@@ -35,7 +35,10 @@ def test_chunk_ids_unique():
 
 
 def test_bm25_prefers_rare_term():
-    docs = [tokenize(t) for t in ["error code e1042 occurred", "general error handling guide", "another guide guide"]]
+    docs = [
+        tokenize(t)
+        for t in ["error code e1042 occurred", "general error handling guide", "another guide guide"]
+    ]
     bm = BM25(docs)
     assert int(np.argmax(bm.scores(tokenize("e1042 error")))) == 0
 

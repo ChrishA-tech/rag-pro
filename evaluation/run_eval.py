@@ -1,4 +1,5 @@
 """Ablation study + end-to-end checks:  python -m evaluation.run_eval [--out evaluation/results.md]"""
+
 from __future__ import annotations
 
 import argparse
@@ -45,9 +46,14 @@ def run(out: str | None = None) -> str:
             ms.append((time.perf_counter() - t0) * 1000)
             ranked = doc_ranking([h.chunk.doc_id for h in hits])
             g = x["gold_docs"]
-            r1.append(recall_at_k(ranked, g, 1)); r3.append(recall_at_k(ranked, g, 3)); r5.append(recall_at_k(ranked, g, 5))
-            rr.append(mrr(ranked, g)); nd.append(ndcg_at_k(ranked, g, 5))
-        lines.append(f"| {name} | {mean(r1):.2f} | {mean(r3):.2f} | {mean(r5):.2f} | {mean(rr):.2f} | {mean(nd):.2f} | {mean(ms):.1f} |")
+            r1.append(recall_at_k(ranked, g, 1))
+            r3.append(recall_at_k(ranked, g, 3))
+            r5.append(recall_at_k(ranked, g, 5))
+            rr.append(mrr(ranked, g))
+            nd.append(ndcg_at_k(ranked, g, 5))
+        lines.append(
+            f"| {name} | {mean(r1):.2f} | {mean(r3):.2f} | {mean(r5):.2f} | {mean(rr):.2f} | {mean(nd):.2f} | {mean(ms):.1f} |"
+        )
 
     # end-to-end with the default (full) pipeline
     kw, grounded, valid_cites, answered_ok = [], [], [], []
@@ -64,7 +70,8 @@ def run(out: str | None = None) -> str:
         valid_cites.append(bool(a.citations) and not a.grounding["invalid_citations"])
     lines += [
         "\n### End-to-end (full pipeline, extractive generator)\n",
-        "| Metric | Value |", "|---|---|",
+        "| Metric | Value |",
+        "|---|---|",
         f"| Answered when answerable | {mean(answered_ok):.2f} |",
         f"| Abstained when unanswerable | {mean(abstain_correct):.2f} |",
         f"| Answer keyword recall | {mean(kw):.2f} |",

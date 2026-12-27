@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import math
-from typing import List, Sequence
+from collections.abc import Sequence
 
 
-def doc_ranking(chunk_doc_ids: Sequence[str]) -> List[str]:
+def doc_ranking(chunk_doc_ids: Sequence[str]) -> list[str]:
     """Collapse chunk-level results to a document ranking (first occurrence wins)."""
     return list(dict.fromkeys(chunk_doc_ids))
 

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Dict, List, Optional, Sequence
+from collections.abc import Sequence
 
 import numpy as np
 
@@ -10,19 +10,21 @@ from .schema import Chunk, Hit
 from .text import tokenize
 
 
-def rrf(rank_lists: Sequence[Sequence[int]], k: int = 60, weights: Optional[Sequence[float]] = None) -> Dict[int, float]:
+def rrf(
+    rank_lists: Sequence[Sequence[int]], k: int = 60, weights: Sequence[float] | None = None
+) -> dict[int, float]:
     """Reciprocal Rank Fusion: score(d) = sum_i w_i / (k + rank_i(d))."""
     weights = weights or [1.0] * len(rank_lists)
-    fused: Dict[int, float] = {}
-    for w, ranking in zip(weights, rank_lists):
+    fused: dict[int, float] = {}
+    for w, ranking in zip(weights, rank_lists, strict=False):
         for rank, idx in enumerate(ranking, start=1):
             fused[idx] = fused.get(idx, 0.0) + w / (k + rank)
     return fused
 
 
-def mmr(cand: List[int], rel: List[float], matrix: np.ndarray, k: int, lam: float) -> List[int]:
+def mmr(cand: list[int], rel: list[float], matrix: np.ndarray, k: int, lam: float) -> list[int]:
     """Maximal Marginal Relevance: trade relevance against redundancy with already-picked chunks."""
-    picked: List[int] = []
+    picked: list[int] = []
     remaining = list(range(len(cand)))
     while remaining and len(picked) < k:
         best, best_val = remaining[0], -1e9
@@ -37,34 +39,44 @@ def mmr(cand: List[int], rel: List[float], matrix: np.ndarray, k: int, lam: floa
 
 
 class HybridRetriever:
-    def __init__(self, chunks: List[Chunk], embedder: Embedder, matrix: np.ndarray, rrf_k: int = 60):
+    def __init__(self, chunks: list[Chunk], embedder: Embedder, matrix: np.ndarray, rrf_k: int = 60):
         self.chunks = chunks
         self.embedder = embedder
         self.matrix = matrix
         self.bm25 = BM25([tokenize(c.index_text) for c in chunks])
         self.rrf_k = rrf_k
 
-    def _mask(self, filters: Optional[Dict]) -> np.ndarray:
+    def _mask(self, filters: dict | None) -> np.ndarray:
         if not filters:
             return np.ones(len(self.chunks), dtype=bool)
-        return np.array([all(c.metadata.get(k, c.doc_id if k == "doc_id" else None) == v for k, v in filters.items())
-                         for c in self.chunks])
+        return np.array(
+            [
+                all(c.metadata.get(k, c.doc_id if k == "doc_id" else None) == v for k, v in filters.items())
+                for c in self.chunks
+            ]
+        )
 
     @staticmethod
-    def _top(scores: np.ndarray, n: int, mask: np.ndarray, require_positive: bool) -> List[int]:
+    def _top(scores: np.ndarray, n: int, mask: np.ndarray, require_positive: bool) -> list[int]:
         s = np.where(mask, scores, -np.inf)
         order = np.argsort(-s)[:n]
         return [int(i) for i in order if np.isfinite(s[i]) and (s[i] > 0 or not require_positive)]
 
-    def search_many(self, queries: Sequence[str], n: int = 30, mode: str = "hybrid",
-                    filters: Optional[Dict] = None, mmr_lambda: Optional[float] = None) -> List[Hit]:
+    def search_many(
+        self,
+        queries: Sequence[str],
+        n: int = 30,
+        mode: str = "hybrid",
+        filters: dict | None = None,
+        mmr_lambda: float | None = None,
+    ) -> list[Hit]:
         """Retrieve for one or more query variants and fuse every ranking with RRF.
 
         queries[0] is the original question (weight 1.0); extra variants get weight 0.6.
         """
         mask = self._mask(filters)
-        lists: List[List[int]] = []
-        weights: List[float] = []
+        lists: list[list[int]] = []
+        weights: list[float] = []
         for qi, q in enumerate(queries):
             w = 1.0 if qi == 0 else 0.6
             if mode in ("dense", "hybrid"):
