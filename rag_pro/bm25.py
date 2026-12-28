@@ -25,12 +25,16 @@ class BM25:
             for t, (ids, tfs) in postings.items()
         }
 
+    def idf(self, term: str) -> float:
+        """How rare a term is. A term the corpus never uses scores highest."""
+        found = len(self.postings[term][0]) if term in self.postings else 0
+        return math.log(1 + (self.n - found + 0.5) / (found + 0.5))
+
     def scores(self, query_tokens: list[str]) -> np.ndarray:
         s = np.zeros(self.n, dtype=np.float32)
         for term in set(query_tokens):
             if term not in self.postings:
                 continue
             ids, tf = self.postings[term]
-            idf = math.log(1 + (self.n - len(ids) + 0.5) / (len(ids) + 0.5))
-            s[ids] += idf * tf * (self.k1 + 1) / (tf + self.norm[ids])
+            s[ids] += self.idf(term) * tf * (self.k1 + 1) / (tf + self.norm[ids])
         return s

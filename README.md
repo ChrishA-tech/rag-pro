@@ -1,6 +1,6 @@
 # RAG Pro - Advanced Retrieval-Augmented Generation
 
-A compact RAG toolkit: heading-aware chunking, **hybrid retrieval** (BM25 + dense with Reciprocal Rank Fusion),
+A compact RAG toolkit: heading-aware chunking, **hybrid retrieval** (BM25 + LSA vectors with Reciprocal Rank Fusion),
 **cited answers**, a **grounding check**, **abstention** on out-of-scope questions, **incremental indexing**, a
 guarded FastAPI service, CLI and Docker. Retrieval quality is measured on a public benchmark and gated in CI.
 
@@ -113,6 +113,22 @@ beats BM25; its lead over dense search alone is not statistically clear.
 
 CI fails if the default setup drops below nDCG@10 of 0.39.
 
+### Refusing near-miss questions
+"How do I bake reciprocal bread?" shares a word with the documents but is not answered by them. Up to 28 December 2026
+the pipeline answered it, with a citation. It now weighs the words of a question by rarity and refuses when the top
+three passages together cover too little. `python -m evaluation.refusals` on hand-written questions:
+
+| Held-out questions | Old rule | New rule |
+|---|---|---|
+| Sounds on topic, not covered: refused | 0 of 15 | **12 of 15** |
+| Covered by the documents: answered | 15 of 15 | 13 of 15 |
+
+The rule was chosen on separate development questions. An earlier version was also scored on the held-out set
+(13 refused, 13 answered) before being replaced on development evidence. **It is not free:** it refuses 3 of the 18
+answerable smoke-test questions below, and 35 of the 112 Cranfield test queries, which are long and loosely worded.
+Lower `min_evidence` if a missed answer costs you more than a wrong one. The [questions](evaluation/refusals.json) and
+the rule have one author.
+
 ### Smoke test: bundled documents
 `make eval` runs 21 questions over 8 bundled documents (16 chunks).
 18 questions can be answered from them and 3 cannot.
@@ -131,11 +147,11 @@ CI fails if the default setup drops below nDCG@10 of 0.39.
 
 | Metric | Value |
 |---|---|
-| Answered when answerable | 1.00 |
+| Answered when answerable | 0.83 |
 | Abstained when unanswerable | 1.00 |
-| Answer keyword recall | 0.81 |
-| Grounded answers | 1.00 |
-| Answers with valid citations | 1.00 |
+| Answer keyword recall | 0.69 |
+| Grounded answers | 0.83 |
+| Answers with valid citations | 0.83 |
 
 **This is a smoke test, not a benchmark.** The corpus is tiny and its questions were written by the same author as
 the documents, so every strategy scores well. "Keyword recall" is a crude proxy for answer correctness.
@@ -144,7 +160,7 @@ the documents, so every strategy scores well. "Keyword recall" is a crude proxy 
 
 - **RRF over raw scores:** BM25 and cosine scores are not comparable; ranks are.
 - **Heading as context:** prepending section headings to chunks at index time improves retrieval of short chunks.
-- **Abstention signal:** absolute query-term coverage of the best chunk (not the relative fused score, which is always 1.0 for the top hit).
+- **Abstention signal:** rarity-weighted coverage of the question by the top three chunks (not the relative fused score, which is always 1.0 for the top hit).
 - **Grounding check is a proxy:** lexical overlap catches fabricated content but not subtle contradictions; add NLI or an LLM judge for high stakes.
 - **Security:** retrieved text is untrusted (indirect prompt injection). Pair with an input/output guard such as a LangGraph guardrail pipeline.
 - **Updates:** each update builds a new index and swaps it in, so running queries never see half an update. LSA
@@ -165,7 +181,7 @@ Changes made over the API stay in memory; use `rag-pro ingest` to update the ind
 ## Limitations
 
 - Cranfield is small and covers one subject, so test on your own documents before relying on these settings.
-- The neural embedder and cross-encoder are supported but have not been benchmarked here.
+- "Dense" here means LSA (TF-IDF with SVD), not a neural embedding. The neural embedder and cross-encoder are supported but have not been benchmarked.
 - Search compares against every chunk. That is fast at this size; an approximate index only pays off far above it.
 - The rate limit is per process and per address. Behind a proxy or several workers, enforce it at the gateway.
 - Grounding is checked by word overlap, which misses subtle contradictions.

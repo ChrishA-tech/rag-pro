@@ -32,6 +32,7 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: pytest -q --cov --cov-fail-under=88
       - run: python -m evaluation.run_eval
+      - run: python -m evaluation.refusals --min-refused 0.7
 
   benchmark:
     name: Retrieval quality gate

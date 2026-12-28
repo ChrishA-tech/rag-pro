@@ -14,7 +14,7 @@ from .grounding import extract_citation_numbers, grounding_report
 from .llm import LLM, AnthropicLLM
 from .loaders import load_paths
 from .query import expand_query
-from .rerank import LexicalReranker, Reranker, coverage
+from .rerank import LexicalReranker, Reranker, evidence
 from .schema import Answer, Chunk, Citation, Document, Hit
 
 
@@ -115,13 +115,16 @@ class RAGPipeline:
         t["rerank"] = (time.perf_counter() - t0) * 1000
         return hits, t
 
+    def idf(self, term: str) -> float:
+        return self._index.retriever.bm25.idf(term) if self._index else 0.0
+
     # ---------------- answering ----------------
     def query(
         self, question: str, k: int | None = None, mode: str | None = None, filters: dict | None = None
     ) -> Answer:
         hits, timings = self.retrieve(question, k, mode, filters=filters)
-        best_cov = max((coverage(question, h.chunk) for h in hits), default=0.0)
-        if not hits or best_cov < self.s.min_coverage:
+        best = evidence(question, [h.chunk for h in hits[:3]], self.idf)
+        if not hits or best < self.s.min_evidence:
             return Answer(
                 question,
                 NO_ANSWER,
@@ -152,7 +155,7 @@ class RAGPipeline:
             if 1 <= n <= len(used)
         ]
         abstained = not text or text.lower().startswith("i don't know")
-        confidence = 0.0 if abstained else round(0.6 * min(1.0, best_cov) + 0.4 * report["support_ratio"], 3)
+        confidence = 0.0 if abstained else round(0.6 * min(1.0, best) + 0.4 * report["support_ratio"], 3)
         timings = {k_: round(v, 2) for k_, v in timings.items()}
         return Answer(
             question,

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import itertools
+from collections.abc import Callable
 from typing import Protocol
 
 from .schema import Chunk, Hit
@@ -19,6 +20,18 @@ def coverage(query: str, chunk: Chunk) -> float:
     """Share of the query's terms found in the chunk. An absolute signal, so it can drive abstention."""
     q = set(tokenize(query))
     return len(q & set(tokenize(chunk.index_text))) / len(q) if q else 0.0
+
+
+def evidence(query: str, chunks: list[Chunk], idf: Callable[[str], float]) -> float:
+    """Share of the question found in these chunks taken together, with rare terms counting more.
+
+    Drives abstention. Plain coverage lets a question through when it shares one term with the documents.
+    Here a word the documents never use, such as "bread", counts the most against answering.
+    """
+    weights = {t: idf(t) for t in tokenize(query)}
+    total = sum(weights.values())
+    found = {t for c in chunks for t in tokenize(c.index_text)}
+    return sum(w for t, w in weights.items() if t in found) / total if total else 0.0
 
 
 class LexicalReranker:

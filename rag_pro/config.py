@@ -19,7 +19,7 @@ class Settings:
     mmr_lambda: float | None = None  # e.g. 0.7 to diversify; None = off
     refit_growth: float = 0.2  # refit LSA once the chunk count has moved by this share since the last fit
     # answering
-    min_coverage: float = 0.25  # abstain if best chunk covers less of the question than this
+    min_evidence: float = 0.58  # abstain if the top 3 chunks cover less of the question than this
     max_context_chars: int = 6000
     # components
     embedder: str = "lsa"  # lsa | sentence-transformers

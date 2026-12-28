@@ -1,0 +1,35 @@
+{
+ "note": "Can the pipeline refuse questions that sound on topic but are not covered by the sample documents? 'development' chose the method and threshold, together with the smoke-test questions in dataset.py. 'held_out' was written at the same time, before any score was seen, and is only reported. One author wrote both.",
+ "development": {
+  "covered": [
+   "Why does adding retrieved passages to the prompt reduce made-up answers?", "How much should neighbouring chunks overlap?",
+   "What does MRR measure?", "Can a retrieved web page hijack the model's behaviour?", "What must I do if I swap the embedding model?",
+   "What is parent-child retrieval?", "How does MMR improve results?", "When do exact keyword matches beat embeddings?",
+   "What is a golden dataset used for?", "Why are cross-encoders slower but more accurate for reordering results?",
+   "How do I enforce per-user document permissions?", "What constant is typical in reciprocal rank fusion?"
+  ],
+  "not_covered": [
+   "What is the capital of France?", "How do I bake reciprocal bread?", "Is reciprocal rank fusion banned in the UK?",
+   "What does chunk overlap cost in pounds?", "Who is the president of permissions?", "Who invented reciprocal rank fusion?",
+   "Which company sells the best cross-encoder?", "What year was BM25 published?", "How many employees does the embedding team have?",
+   "Can MRR be used to treat headaches?", "What colour is the golden dataset?", "How do I cancel my index subscription?"
+  ]
+ },
+ "held_out": {
+  "covered": [
+   "What chunk size in tokens is typical?", "What is semantic chunking?", "Why normalise vectors?",
+   "Which indexes trade recall for lower latency?", "Must queries and documents use the same embedding model?",
+   "What does faithfulness check?", "When should the system say it does not know?", "How many candidates should a reranker score?",
+   "How do I protect against hidden instructions in documents?", "Why cache frequent queries?",
+   "What happens in the offline indexing phase?", "What does nDCG handle that recall does not?",
+   "How can personal data be handled before indexing?", "Does low temperature reduce fabrication?", "Why prepend the heading to a chunk?"
+  ],
+  "not_covered": [
+   "How much does a vector database licence cost per month?", "Who is the author of the HNSW paper?", "Which GPU is best for a cross-encoder?",
+   "What is the refund policy for the index?", "How do I install BM25 on Windows?", "Does the prompt need planning permission?",
+   "What is the average salary of a retrieval engineer?", "Can I use embeddings to forecast rainfall?", "What time does the golden dataset open?",
+   "Is semantic chunking legal in Germany?", "How do I translate MRR into Welsh?", "Which celebrity endorses hybrid search?",
+   "What is the phone number for monitoring?", "How tall is a parent chunk in metres?", "Did latency win an award in 2019?"
+  ]
+ }
+}

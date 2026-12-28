@@ -29,6 +29,12 @@ def test_abstains_on_offtopic(pipe):
     assert a.abstained and not a.citations
 
 
+def test_abstains_when_a_question_only_sounds_on_topic(pipe):
+    for q in ("How do I bake reciprocal bread?", "Is reciprocal rank fusion banned in the UK?"):
+        a = pipe.query(q)
+        assert a.abstained and not a.citations and a.confidence == 0.0, q
+
+
 def test_modes_return_hits(pipe):
     for mode in ("dense", "bm25", "hybrid"):
         hits, _ = pipe.retrieve(
